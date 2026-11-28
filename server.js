@@ -4,11 +4,17 @@ const { spawn } = require("child_process");
 const path = require("path");
 
 const app = express();
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
 
-app.use(cors()); // Development only. Restrict this to your website's domain when deployed.
+app.use(cors());
 app.use(express.json());
 
+// Browser check: confirms the backend is running.
+app.get("/", (req, res) => {
+  res.status(200).send("Material Selection API is running.");
+});
+
+// Lovable sends material-selection requirements to this endpoint.
 app.post("/api/material-selection", (req, res) => {
   const executable = path.join(__dirname, "engine_api_service");
 
@@ -25,10 +31,12 @@ app.post("/api/material-selection", (req, res) => {
   });
 
   cpp.on("error", (error) => {
-    res.status(500).json({
-      success: false,
-      error: `Could not start the C++ program: ${error.message}`
-    });
+    if (!res.headersSent) {
+      res.status(500).json({
+        success: false,
+        error: `Could not start the C++ program: ${error.message}`
+      });
+    }
   });
 
   cpp.on("close", (code) => {
