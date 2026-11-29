@@ -1,3 +1,4 @@
+
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -275,9 +276,11 @@ json processRequest(const json& request, const vector<Material>& materials) {
         double massKg = material.densityKgM3 * volumeM3;
         double costCAD = massKg * material.costCADPerKg;
 
-        // Specific strength: material strength divided by density.
-        // Units are MPa per (kg/m^3), equivalent to kN m/kg.
-        double strengthToWeight = strengthMPa / material.densityKgM3;
+        // Specific strength = strength / density.
+        // Convert MPa to Pa, then express the result in kN m/kg.
+        // Numerically: MPa * 1000 / (kg/m^3) = kN m/kg.
+        double strengthToWeight =
+            (strengthMPa * 1000.0) / material.densityKgM3;
 
         Result result;
         result.name = material.name;
@@ -331,26 +334,31 @@ json processRequest(const json& request, const vector<Material>& materials) {
             result.costScore = 1.0;
         }
 
+        // Balanced score gives equal weight to normalized strength-to-weight
+        // and cost scores. All scores are dimensionless and range from 0 to 1.
         result.balancedScore =
             0.5 * result.strengthScore + 0.5 * result.costScore;
 
+        // Ranking score is the normalized score for the selected priority.
+        // Higher scores are always better, regardless of the selected priority.
         if (rankingPriority == 1) {
-            result.rankingScore = result.strengthToWeight;
+            result.rankingScore = result.strengthScore;
         } else if (rankingPriority == 2) {
-            // A lower cost is better, so use its inverse for descending sort.
-            result.rankingScore = -result.costCAD;
+            result.rankingScore = result.costScore;
         } else {
             result.rankingScore = result.balancedScore;
         }
     }
 
     sort(results.begin(), results.end(),
-         [rankingPriority](const Result& a, const Result& b) {
+         [](const Result& a, const Result& b) {
              if (a.rankingScore != b.rankingScore) {
                  return a.rankingScore > b.rankingScore;
              }
              return a.name < b.name;
          });
+
+    const size_t feasibleCount = results.size();
 
     if (static_cast<size_t>(topN) < results.size()) {
         results.resize(static_cast<size_t>(topN));
@@ -364,14 +372,10 @@ json processRequest(const json& request, const vector<Material>& materials) {
         outputResults.push_back({
             {"rank", i + 1},
             {"name", result.name},
-            {"strengthMPa", result.strengthMPa},
-            {"requiredAreaM2", result.requiredAreaM2},
-            {"massKg", result.massKg},
-            {"estimatedCostCAD", result.costCAD},
             {"strengthToWeightRatio", result.strengthToWeight},
-            {"strengthScore", result.strengthScore},
-            {"costScore", result.costScore},
-            {"balancedScore", result.balancedScore}
+            {"estimatedCostCAD", result.costCAD},
+            {"balancedScore", result.balancedScore},
+            {"rankingScore", result.rankingScore}
         });
     }
 
@@ -390,7 +394,7 @@ json processRequest(const json& request, const vector<Material>& materials) {
         {"rankingPriority", rankingPriority},
         {"rankingMethod", priorityName},
         {"loadedMaterials", materials.size()},
-        {"feasibleCount", results.size()},
+        {"feasibleCount", feasibleCount},
         {"results", outputResults}
     };
 }
